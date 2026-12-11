@@ -143,7 +143,9 @@ final class plan_test extends \advanced_testcase {
      */
     public function test_download_url_fallback(): void {
         $update = new \core\update\info('core', ['version' => 2024100704, 'release' => '4.5.4', 'download' => 'http://evil/x.tgz']);
-        $this->assertSame('https://download.moodle.org/download.php/direct/stable405/moodle-4.5.4.tgz',
-            plan::download_url($update));
+        $this->assertSame(
+            'https://download.moodle.org/download.php/direct/stable405/moodle-4.5.4.tgz',
+            plan::download_url($update)
+        );
     }
 }

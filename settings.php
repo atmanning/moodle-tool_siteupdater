@@ -34,8 +34,11 @@ if ($hassiteconfig) {
     $settings = new admin_settingpage('tool_siteupdater_settings', get_string('settingspage', 'tool_siteupdater'));
     if ($ADMIN->fulltree) {
         $detected = \tool_siteupdater\local\plan::detected_symlink();
-        $settings->add(new admin_setting_heading('tool_siteupdater/siteheading',
-            get_string('siteheading', 'tool_siteupdater'), get_string('siteheading_desc', 'tool_siteupdater')));
+        $settings->add(new admin_setting_heading(
+            'tool_siteupdater/siteheading',
+            get_string('siteheading', 'tool_siteupdater'),
+            get_string('siteheading_desc', 'tool_siteupdater')
+        ));
         $settings->add(new admin_setting_configtext(
             'tool_siteupdater/symlinkpath',
             get_string('symlinkpath', 'tool_siteupdater'),
@@ -60,8 +63,11 @@ if ($hassiteconfig) {
             PARAM_RAW_TRIMMED
         ));
 
-        $settings->add(new admin_setting_heading('tool_siteupdater/backupheading',
-            get_string('backupheading', 'tool_siteupdater'), get_string('backupheading_desc', 'tool_siteupdater')));
+        $settings->add(new admin_setting_heading(
+            'tool_siteupdater/backupheading',
+            get_string('backupheading', 'tool_siteupdater'),
+            get_string('backupheading_desc', 'tool_siteupdater')
+        ));
         $settings->add(new admin_setting_configtextarea(
             'tool_siteupdater/dbbackupdests',
             get_string('dbbackupdests', 'tool_siteupdater'),

@@ -63,8 +63,12 @@ class run_form extends \moodleform {
             $dests = plan::destinations($setting);
             $copies[] = get_string($label, 'tool_siteupdater', $dests ? s(implode(', ', $dests)) : get_string('none'));
         }
-        $mform->addElement('static', 'copies', get_string('extracopies', 'tool_siteupdater'),
-            implode('<br>', $copies) . '<br><small>' . get_string('extracopies_note', 'tool_siteupdater') . '</small>');
+        $mform->addElement(
+            'static',
+            'copies',
+            get_string('extracopies', 'tool_siteupdater'),
+            implode('<br>', $copies) . '<br><small>' . get_string('extracopies_note', 'tool_siteupdater') . '</small>'
+        );
 
         $mform->addElement('advcheckbox', 'runupgrade', get_string('runupgrade', 'tool_siteupdater'));
         $mform->setDefault('runupgrade', 1);

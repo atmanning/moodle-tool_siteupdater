@@ -143,8 +143,12 @@ class plan {
      * @return string
      */
     public static function download_url(info $update): string {
-        if (!empty($update->download) && preg_match('#^https://download\.moodle\.org/[A-Za-z0-9._/+-]+\.(tgz|zip)$#',
-                $update->download)) {
+        if (
+            !empty($update->download) && preg_match(
+                '#^https://download\.moodle\.org/[A-Za-z0-9._/+-]+\.(tgz|zip)$#',
+                $update->download
+            )
+        ) {
             return $update->download;
         }
         $short = self::short_release($update->release);

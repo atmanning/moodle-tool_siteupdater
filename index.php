@@ -44,8 +44,12 @@ if ($action === 'check') {
         plan::core_updates(true);
         redirect($pageurl, get_string('checkdone', 'tool_siteupdater'), null, \core\output\notification::NOTIFY_INFO);
     } catch (\Throwable $e) {
-        redirect($pageurl, get_string('checkfailed', 'tool_siteupdater', $e->getMessage()), null,
-            \core\output\notification::NOTIFY_ERROR);
+        redirect(
+            $pageurl,
+            get_string('checkfailed', 'tool_siteupdater', $e->getMessage()),
+            null,
+            \core\output\notification::NOTIFY_ERROR
+        );
     }
 }
 
@@ -56,8 +60,12 @@ if ($action === 'download' || $action === 'installer') {
     if ($action === 'download') {
         $update = plan::find_update($version);
         if (!$update) {
-            redirect($pageurl, get_string('updatenotfound', 'tool_siteupdater'), null,
-                \core\output\notification::NOTIFY_ERROR);
+            redirect(
+                $pageurl,
+                get_string('updatenotfound', 'tool_siteupdater'),
+                null,
+                \core\output\notification::NOTIFY_ERROR
+            );
         }
     }
     send_file(plan::render_script($update), plan::script_filename($update), 0, 0, true, true, 'application/x-sh');
@@ -70,8 +78,12 @@ if ($action === 'run') {
         redirect($pageurl, get_string('updatenotfound', 'tool_siteupdater'), null, \core\output\notification::NOTIFY_ERROR);
     }
     if (!service::available()) {
-        redirect($pageurl, get_string('servicenotavailable', 'tool_siteupdater'), null,
-            \core\output\notification::NOTIFY_ERROR);
+        redirect(
+            $pageurl,
+            get_string('servicenotavailable', 'tool_siteupdater'),
+            null,
+            \core\output\notification::NOTIFY_ERROR
+        );
     }
     $form = new run_form($pageurl, ['version' => $version]);
     if ($form->is_cancelled()) {
@@ -80,8 +92,12 @@ if ($action === 'run') {
     if ($data = $form->get_data()) {
         try {
             service::submit(plan::request($update, run_form::chosen_dir($data), !empty($data->runupgrade)));
-            redirect($pageurl, get_string('requestqueued', 'tool_siteupdater'), null,
-                \core\output\notification::NOTIFY_SUCCESS);
+            redirect(
+                $pageurl,
+                get_string('requestqueued', 'tool_siteupdater'),
+                null,
+                \core\output\notification::NOTIFY_SUCCESS
+            );
         } catch (\moodle_exception $e) {
             redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
         }
@@ -105,14 +121,16 @@ if ($action === 'run') {
     $table->attributes['class'] = 'generaltable';
     $table->data = $rows;
     echo html_writer::table($table);
-    echo $OUTPUT->notification(get_string($major ? 'runwarningmajor' : 'runwarning', 'tool_siteupdater'),
-        \core\output\notification::NOTIFY_WARNING);
+    echo $OUTPUT->notification(
+        get_string($major ? 'runwarningmajor' : 'runwarning', 'tool_siteupdater'),
+        \core\output\notification::NOTIFY_WARNING
+    );
     $form->display();
     echo $OUTPUT->footer();
     die();
 }
 
-// ---------------------------------------------------------------- Main page.
+// Main page.
 $updates = plan::core_updates();
 $lastchecked = plan::last_checked();
 $serviceinfo = service::info();
@@ -161,8 +179,11 @@ $table->data = [
     [get_string('symlinkpath', 'tool_siteupdater'), s(plan::symlink_path()) .
         (get_config('tool_siteupdater', 'symlinkpath') ? '' : ' <span class="text-muted small">(' .
             get_string(plan::detected_symlink() ? 'autodetected' : 'defaultvalue', 'tool_siteupdater') . ')</span>') . ' ' .
-        html_writer::link(new moodle_url('/admin/settings.php', ['section' => 'tool_siteupdater_settings']),
-            get_string('settings'), ['class' => 'small'])],
+        html_writer::link(
+            new moodle_url('/admin/settings.php', ['section' => 'tool_siteupdater_settings']),
+            get_string('settings'),
+            ['class' => 'small']
+        )],
     [get_string('database', 'tool_siteupdater'), s($CFG->dbtype . ' / ' . $CFG->dbname . ' @ ' . ($CFG->dbhost ?: 'localhost'))],
     [get_string('dataroot', 'tool_siteupdater'), s($CFG->dataroot)],
 ];
@@ -173,8 +194,12 @@ echo $OUTPUT->heading(get_string('availableupdates', 'tool_siteupdater'), 3);
 echo html_writer::tag('p', $lastchecked
     ? get_string('lastchecked', 'tool_siteupdater', userdate($lastchecked))
     : get_string('neverchecked', 'tool_siteupdater'));
-echo $OUTPUT->single_button(new moodle_url($pageurl, ['action' => 'check']),
-    get_string('checkforupdates', 'tool_siteupdater'), 'post', ['type' => single_button::BUTTON_PRIMARY]);
+echo $OUTPUT->single_button(
+    new moodle_url($pageurl, ['action' => 'check']),
+    get_string('checkforupdates', 'tool_siteupdater'),
+    'post',
+    ['type' => single_button::BUTTON_PRIMARY]
+);
 
 if ($lastchecked && !$updates) {
     echo $OUTPUT->notification(get_string('uptodate', 'tool_siteupdater'), \core\output\notification::NOTIFY_SUCCESS);
@@ -190,19 +215,26 @@ if ($lastchecked && !$updates) {
     foreach ($updates as $update) {
         $short = plan::short_release($update->release);
         $major = plan::is_major($short);
-        $badge = html_writer::span(get_string($major ? 'major' : 'minor', 'tool_siteupdater'),
-            'badge ' . ($major ? 'bg-warning text-dark' : 'bg-info text-dark'));
+        $badge = html_writer::span(
+            get_string($major ? 'major' : 'minor', 'tool_siteupdater'),
+            'badge ' . ($major ? 'bg-warning text-dark' : 'bg-info text-dark')
+        );
         $name = s($update->release);
         if (!empty($update->url)) {
             $name = html_writer::link($update->url, $name, ['target' => '_blank']);
         }
         $actions = $OUTPUT->single_button(
             new moodle_url($pageurl, ['action' => 'download', 'version' => (string)$update->version, 'sesskey' => sesskey()]),
-            get_string('downloadscript', 'tool_siteupdater'), 'get');
+            get_string('downloadscript', 'tool_siteupdater'),
+            'get'
+        );
         if ($serviceok && !$busy) {
             $actions .= ' ' . $OUTPUT->single_button(
                 new moodle_url($pageurl, ['action' => 'run', 'version' => (string)$update->version]),
-                get_string('runnow', 'tool_siteupdater'), 'get', ['type' => single_button::BUTTON_PRIMARY]);
+                get_string('runnow', 'tool_siteupdater'),
+                'get',
+                ['type' => single_button::BUTTON_PRIMARY]
+            );
         }
         $table->data[] = [$name, $badge, s(get_string('maturity' . $update->maturity, 'admin')), $actions];
     }
@@ -217,12 +249,18 @@ if ($serviceok) {
         'roots' => s(implode(', ', service::allowed_roots())),
     ]), \core\output\notification::NOTIFY_SUCCESS, false);
     if (($serviceinfo['version'] ?? '') !== plan::script_version()) {
-        echo $OUTPUT->notification(get_string('serviceoutdated', 'tool_siteupdater', s(plan::script_version())),
-            \core\output\notification::NOTIFY_WARNING, false);
+        echo $OUTPUT->notification(
+            get_string('serviceoutdated', 'tool_siteupdater', s(plan::script_version())),
+            \core\output\notification::NOTIFY_WARNING,
+            false
+        );
     }
 } else if ($serviceinfo) {
-    echo $OUTPUT->notification(get_string('servicenotwritable', 'tool_siteupdater', s(service::ROOT . '/spool')),
-        \core\output\notification::NOTIFY_WARNING, false);
+    echo $OUTPUT->notification(
+        get_string('servicenotwritable', 'tool_siteupdater', s(service::ROOT . '/spool')),
+        \core\output\notification::NOTIFY_WARNING,
+        false
+    );
 }
 echo html_writer::div(get_string('manualinstructions', 'tool_siteupdater', (object)[
     'symlink' => s(plan::symlink_path()),
@@ -230,8 +268,11 @@ echo html_writer::div(get_string('manualinstructions', 'tool_siteupdater', (obje
 if (!$serviceok) {
     echo html_writer::div(get_string('serviceoffhelp', 'tool_siteupdater'), 'mb-2');
 }
-echo $OUTPUT->single_button(new moodle_url($pageurl, ['action' => 'installer', 'sesskey' => sesskey()]),
-    get_string('downloadgeneric', 'tool_siteupdater'), 'get');
+echo $OUTPUT->single_button(
+    new moodle_url($pageurl, ['action' => 'installer', 'sesskey' => sesskey()]),
+    get_string('downloadgeneric', 'tool_siteupdater'),
+    'get'
+);
 
 // Backup destinations.
 echo $OUTPUT->heading(get_string('backupheading', 'tool_siteupdater'), 3);
@@ -259,8 +300,10 @@ foreach (['dbbackupdests' => 'backupdb', 'codebackupdests' => 'backupcode'] as $
     }
 }
 echo html_writer::table($table);
-echo html_writer::div(get_string('backupdestshelp', 'tool_siteupdater', (new moodle_url('/admin/settings.php',
-    ['section' => 'tool_siteupdater_settings']))->out()), 'small text-muted mb-3');
+echo html_writer::div(get_string('backupdestshelp', 'tool_siteupdater', (new moodle_url(
+    '/admin/settings.php',
+    ['section' => 'tool_siteupdater_settings']
+))->out()), 'small text-muted mb-3');
 
 // Add-ons that will be carried over.
 echo $OUTPUT->heading(get_string('addons', 'tool_siteupdater', count($addons)), 3);
