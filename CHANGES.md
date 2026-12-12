@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2 (2026-12-11)
+
+* The helper script raises PHP's max_input_vars to 5000 for its own Moodle
+  CLI calls. Moodle 5.x requires this, and the command-line php.ini usually
+  still has the default of 1000, which made upgrade.php refuse to run.
+
 ## 1.0.1 (2026-12-11)
 
 * Support Moodle 5.1+ sites where the web path points at the install folder

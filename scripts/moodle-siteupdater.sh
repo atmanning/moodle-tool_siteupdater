@@ -45,7 +45,7 @@
 set -Eeuo pipefail
 umask 022
 
-SCRIPT_VERSION="1.0.1"
+SCRIPT_VERSION="1.0.2"
 STATE_ROOT="/var/lib/moodle-siteupdater"
 STATE_DIR="$STATE_ROOT/state"
 SPOOL_DIR="$STATE_ROOT/spool"
@@ -197,6 +197,16 @@ ask() {
 
 as_web() {
     runuser -u "$WEBUSER" -- "$@"
+}
+
+# Moodle 5.x refuses to run CLI scripts when max_input_vars < 5000, and the
+# command-line php.ini usually still has the default of 1000. Raise it for our
+# PHP calls only (never lower a higher value).
+PHP_OPTS=()
+init_php_opts() {
+    local cur
+    cur="$(php -r 'echo (int) ini_get("max_input_vars");' 2>/dev/null || echo 0)"
+    if (( cur < 5000 )); then PHP_OPTS=(-d max_input_vars=5000); fi
 }
 
 need_cmd() {
@@ -379,7 +389,7 @@ version_file() {
 
 read_version_php() {
     # Prints: version<TAB>release<TAB>branch
-    as_web php -r '
+    as_web php "${PHP_OPTS[@]}" -r '
         define("MOODLE_INTERNAL", true);
         foreach (["MATURITY_ALPHA" => 50, "MATURITY_BETA" => 100, "MATURITY_RC" => 150, "MATURITY_STABLE" => 200] as $k => $v) {
             if (!defined($k)) { define($k, $v); }
@@ -398,7 +408,7 @@ read_config() {
     # Loads DB settings etc. from config.php without connecting to the database.
     local cfgfile="$1" out key val
     CFGV=()
-    out="$(as_web php -r '
+    out="$(as_web php "${PHP_OPTS[@]}" -r '
         define("CLI_SCRIPT", true);
         define("ABORT_AFTER_CONFIG", true);
         require($argv[1]);
@@ -424,7 +434,7 @@ discover_addons() {
     # Ask Moodle itself which plugins are not part of the standard package.
     local out comp rel kept=() k skip sorted
     ADDON_LINES=()
-    if out="$(as_web php -r '
+    if out="$(as_web php "${PHP_OPTS[@]}" -r '
             define("CLI_SCRIPT", true);
             require($argv[1]);
             $root = realpath($CFG->dirroot);
@@ -708,12 +718,12 @@ maintenance() {
     # maintenance <root> <code> enable|disable
     local s
     s="$(cli_script "$1" "$2" maintenance.php)" || { warn "maintenance.php not found in $2"; return 1; }
-    as_web php "$s" "--$3" >/dev/null && log "Maintenance mode: $3d"
+    as_web php "${PHP_OPTS[@]}" "$s" "--$3" >/dev/null && log "Maintenance mode: $3d"
 }
 
 purge_caches() {
     local s
-    s="$(cli_script "$1" "$2" purge_caches.php)" && as_web php "$s" >/dev/null && log "Caches purged"
+    s="$(cli_script "$1" "$2" purge_caches.php)" && as_web php "${PHP_OPTS[@]}" "$s" >/dev/null && log "Caches purged"
 }
 
 restart_web() {
@@ -1184,7 +1194,7 @@ EOF
         local up
         up="$(cli_script "$NEW_ROOT" "$NEW_CODE" upgrade.php)" || die "upgrade.php not found in the new code."
         trap - ERR
-        if ! as_web php "$up" --non-interactive; then
+        if ! as_web php "${PHP_OPTS[@]}" "$up" --non-interactive; then
             upgrade_failed
             return
         fi
@@ -1498,6 +1508,7 @@ main() {
     ln -sfn "$LOGFILE" "$STATE_DIR/last.log"
     chmod 0644 "$LOGFILE"
     log "moodle-siteupdater $SCRIPT_VERSION, mode: $MODE"
+    init_php_opts
 
     TARGET_RELEASE="$PLAN_TARGET_RELEASE"; TARGET_VERSION="$PLAN_TARGET_VERSION"
     TARGET_BRANCH="$PLAN_TARGET_BRANCH"; DOWNLOAD_URL="$PLAN_DOWNLOAD_URL"; DOWNLOAD_MD5="$PLAN_DOWNLOAD_MD5"
