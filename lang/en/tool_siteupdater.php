@@ -146,3 +146,4 @@ $string['uptodate'] = 'This site is running the latest release for its update se
 $string['versionlabel'] = 'Version';
 $string['webpathisfolder'] = '<strong>{$a}</strong> is a real folder, not a symlink. The first time you run a downloaded update script, it offers to convert it: the current folder is moved next to the new version (named after its release) and replaced by a symlink, so your web server configuration keeps working. One-click updates become available after that first conversion.';
 $string['webuser'] = 'Web server user';
+$string['webuser_desc'] = 'The user Apache/PHP runs as; Moodle CLI commands are run as this user. Leave blank to use the detected user: <code>{$a}</code>';

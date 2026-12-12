@@ -501,7 +501,12 @@ class plan {
             'PLAN_SITE' => $CFG->wwwroot,
             'PLAN_GENERATED' => userdate(time(), '%Y-%m-%d %H:%M', 99, false),
         ];
-        if ($windows) {
+        $native = $windows === self::is_windows();
+        if (!$native) {
+            // A script for the other platform: this server's paths don't apply there, so the script detects or asks.
+            unset($values['PLAN_SYMLINK'], $values['PLAN_WEBUSER']);
+        }
+        if ($windows && $native) {
             // Find php.exe next to the PHP the web server uses (php-cgi.exe under IIS, the PHP folder under Apache).
             $bin = PHP_BINARY;
             $values['PLAN_PHP'] = preg_match('/php(-cgi)?\.exe$/i', $bin) ? $bin : rtrim(PHP_BINDIR, '\\/') . '\\php.exe';
