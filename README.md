@@ -26,8 +26,12 @@ from Moodle 4.5 → 4.5.x, 4.5 → 5.1 (new `public/` layout) and 5.1 → 5.1.x.
 * Moodle 4.5 or later (including 5.0–5.3)
 * Linux server you have root on (Ubuntu / Debian tested), `bash`, `php-cli`, `tar`, `curl`
 * MySQL / MariaDB (tested) or PostgreSQL (supported, not yet tested)
-* The web path must be a **symbolic link** to the current version folder, e.g.
-  `/var/www/html/moodle -> /var/www/moodle-4.5.3`
+* The web path should be a **symbolic link** to the current version folder, e.g.
+  `/var/www/html/moodle -> /var/www/moodle-4.5.3`. For Moodle 5.1+ it can point
+  at the install folder (with `public/` inside) or at `public/` itself; updates
+  keep the same style. If it is still a real folder, the downloaded script
+  offers a one-time conversion: the folder is moved next to the new version and
+  replaced by a symlink, so the web server configuration doesn't change.
 * Optional: `systemd` for one-click mode, `rclone` for cloud backup copies
 
 ## Installation

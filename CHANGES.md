@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1 (2026-12-11)
+
+* Support Moodle 5.1+ sites where the web path points at the install folder
+  (with `public/` inside) rather than at `public/`; version.php is now found there.
+* If the web path is a real folder, the downloaded script offers to convert it
+  to a symlink during the update (the folder is moved next to the new version).
+* The plugin page warns when the web path is a real folder.
+
 ## 1.0.0 (2026-12-11)
 
 First release.

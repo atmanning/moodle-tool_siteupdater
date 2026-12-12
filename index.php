@@ -166,6 +166,15 @@ if ($busy && (!$status || ($status['state'] ?? '') !== 'running')) {
     echo $OUTPUT->notification(get_string('requestwaiting', 'tool_siteupdater'), \core\output\notification::NOTIFY_INFO);
 }
 
+// The web path must be a symlink; a real folder is converted by the downloaded script.
+$webpath = plan::symlink_path();
+if (@is_dir($webpath) && !@is_link($webpath)) {
+    echo $OUTPUT->notification(
+        get_string('webpathisfolder', 'tool_siteupdater', s($webpath)),
+        \core\output\notification::NOTIFY_WARNING
+    );
+}
+
 // This site.
 echo $OUTPUT->heading(get_string('thissite', 'tool_siteupdater'), 3);
 $table = new html_table();

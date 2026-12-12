@@ -45,7 +45,7 @@
 set -Eeuo pipefail
 umask 022
 
-SCRIPT_VERSION="1.0.0"
+SCRIPT_VERSION="1.0.1"
 STATE_ROOT="/var/lib/moodle-siteupdater"
 STATE_DIR="$STATE_ROOT/state"
 SPOOL_DIR="$STATE_ROOT/spool"
@@ -91,6 +91,8 @@ TMPFILES=()
 
 # Values discovered at runtime.
 OLD_ROOT=""; OLD_CODE=""; OLD_LINK_RAW=""; PARENT_DIR=""
+LINK_STYLE="code"   # "code": link points at the web folder; "root": at the install root (5.1+ with public/ inside)
+CONVERT=0           # 1 when the web path is a real folder that will be turned into a symlink
 NEW_ROOT=""; NEW_CODE=""
 CUR_VERSION=""; CUR_RELEASE=""; CUR_BRANCH=""
 TARGET_RELEASE=""; TARGET_VERSION=""; TARGET_BRANCH=""
@@ -286,23 +288,82 @@ record_get() {
 # Discovering the current installation.
 # ---------------------------------------------------------------------------
 resolve_install() {
-    valid_abspath "$SYMLINK" || die "Symlink path '$SYMLINK' is not a valid absolute path."
-    if [[ ! -L "$SYMLINK" ]]; then
-        die "$SYMLINK is not a symbolic link. This tool expects the web path to be a symlink
-       to a version folder, e.g.  $SYMLINK -> /var/www/moodle-4.5.3
-       Convert it once by hand (move the folder, create the link), then run this again."
-    fi
-    OLD_LINK_RAW="$(readlink "$SYMLINK")"
-    OLD_CODE="$(readlink -f "$SYMLINK")"
-    [[ -d "$OLD_CODE" ]] || die "Symlink $SYMLINK points to $OLD_CODE, which does not exist."
-
-    if [[ "$(basename "$OLD_CODE")" == "public" && -f "$(dirname "$OLD_CODE")/config.php" ]]; then
-        OLD_ROOT="$(dirname "$OLD_CODE")"        # Moodle 5.1+ layout.
+    valid_abspath "$SYMLINK" || die "Web path '$SYMLINK' is not a valid absolute path."
+    local target
+    if [[ -L "$SYMLINK" ]]; then
+        OLD_LINK_RAW="$(readlink "$SYMLINK")"
+        target="$(readlink -f "$SYMLINK")"
+        [[ -d "$target" ]] || die "Symlink $SYMLINK points to $target, which does not exist."
+    elif [[ -d "$SYMLINK" ]]; then
+        # A real folder. It can be converted once: moved next to the new version
+        # and replaced by a symlink, so the web server configuration keeps working.
+        (( SERVICE_MODE )) && die "$SYMLINK is a real folder, not a symlink. Run the downloaded update script
+       once by hand (sudo bash moodle-siteupdater-X.Y.Z.sh); it offers to convert it."
+        CONVERT=1
+        OLD_LINK_RAW=""
+        target="$SYMLINK"
     else
-        OLD_ROOT="$OLD_CODE"
+        die "$SYMLINK does not exist. Set the web symlink path in the plugin settings (or use --symlink)."
+    fi
+
+    if [[ "$(basename "$target")" == "public" && -f "$(dirname "$target")/config.php" ]]; then
+        OLD_ROOT="$(dirname "$target")"; OLD_CODE="$target"; LINK_STYLE="code"     # link -> .../public
+    elif [[ -f "$target/public/version.php" && -f "$target/config.php" ]]; then
+        OLD_ROOT="$target"; OLD_CODE="$target/public"; LINK_STYLE="root"           # link -> root, public/ inside
+    else
+        OLD_ROOT="$target"; OLD_CODE="$target"; LINK_STYLE="code"                  # classic flat layout
     fi
     [[ -f "$OLD_ROOT/config.php" ]] || die "No config.php found in $OLD_ROOT."
     PARENT_DIR="$(dirname "$OLD_ROOT")"
+}
+
+plan_conversion() {
+    # Called after the summary when the web path is a real folder.
+    (( CONVERT )) || return 0
+    local def="$PARENT_DIR"
+    # Keep version folders out of the web root when we can (with 5.1+ the
+    # install root, including config.php, must not be web-accessible).
+    if [[ "$PARENT_DIR" == /var/www/html || "$PARENT_DIR" == /var/www/html/* ]]; then def="/var/www"; fi
+    cat <<EOF
+
+${C_BLD}$SYMLINK is a real folder, not a symlink.${C_OFF}
+This tool keeps each Moodle version in its own folder and points $SYMLINK at
+the one in use. It can convert your site now, as part of this update:
+  1. the new version goes into  <folder>/moodle-$TARGET_RELEASE
+  2. at the switch-over, $SYMLINK is moved to  <folder>/moodle-$CUR_RELEASE
+  3. $SYMLINK becomes a symlink to the new version
+Your web server configuration does not need to change.
+
+EOF
+    confirm "Convert $SYMLINK to a symlink during this update?" Y || die "Cancelled. Nothing was changed."
+    PARENT_DIR="$(ask "Folder to keep version folders in" "$def")"
+    PARENT_DIR="${PARENT_DIR%/}"
+    valid_abspath "$PARENT_DIR" || die "Not a valid folder: $PARENT_DIR"
+    case "$PARENT_DIR/" in "$SYMLINK/"*) die "The version folder must not be inside $SYMLINK." ;; esac
+    install -d -m 0755 "$PARENT_DIR"
+    if [[ "$(stat -c %d "$PARENT_DIR")" != "$(stat -c %d "$OLD_ROOT")" ]]; then
+        warn "$PARENT_DIR is on a different disk from $OLD_ROOT; moving the old folder there will copy it (slower switch-over)."
+    fi
+}
+
+convert_old_folder() {
+    # Move the real folder out of the way so the symlink can take its place.
+    local dest="$PARENT_DIR/moodle-$CUR_RELEASE"
+    if [[ -e "$dest" ]]; then dest="$dest-$(date +%Y%m%d-%H%M)"; fi
+    log "Moving $SYMLINK to $dest"
+    mv -T "$SYMLINK" "$dest"
+    if [[ "$LINK_STYLE" == "root" ]]; then
+        OLD_ROOT="$dest"; OLD_CODE="$dest/public"
+    else
+        OLD_ROOT="$dest"; OLD_CODE="$dest"
+    fi
+    OLD_LINK_RAW="$dest"
+    CONVERT=0
+}
+
+link_target() {
+    # Point the new link the same way the old one pointed.
+    if [[ "$LINK_STYLE" == "root" ]]; then printf '%s' "$NEW_ROOT"; else printf '%s' "$NEW_CODE"; fi
 }
 
 version_file() {
@@ -676,6 +737,7 @@ restart_web() {
 
 swap_symlink() {
     local target="$1" tmp="$SYMLINK.siteupdater-$$"
+    if [[ -d "$SYMLINK" && ! -L "$SYMLINK" ]]; then die "$SYMLINK is still a real folder; refusing to replace it."; fi
     ln -s "$target" "$tmp"
     mv -Tf "$tmp" "$SYMLINK"
     log "Symlink $SYMLINK -> $target"
@@ -1029,11 +1091,11 @@ do_update() {
 
     cat <<EOF
 
-  Web symlink       : $SYMLINK -> $OLD_LINK_RAW
+  Web path          : $SYMLINK $( (( CONVERT )) && echo "(real folder - will be converted to a symlink)" || echo "-> $OLD_LINK_RAW")
   Current code      : $OLD_ROOT
   Current version   : $CUR_RELEASE (branch $CUR_BRANCH)
   Target version    : $TARGET_RELEASE (branch ${TARGET_BRANCH:-?})  $( (( IS_MAJOR )) && echo "${C_YEL}MAJOR upgrade${C_OFF}" || echo "minor update")
-  New folder        : $PARENT_DIR/moodle-$TARGET_RELEASE
+  New folder        : $( (( CONVERT )) && echo "moodle-$TARGET_RELEASE (you choose where, below)" || echo "$PARENT_DIR/moodle-$TARGET_RELEASE")
   Database          : ${CFGV[DBTYPE]} ${CFGV[DBNAME]} on ${CFGV[DBHOST]:-localhost}
   moodledata        : ${CFGV[DATAROOT]}
   Add-on plugins    : ${#ADDON_LINES[@]}
@@ -1048,7 +1110,7 @@ EOF
         echo
         warn "Check that every add-on above has a release for Moodle $TARGET_RELEASE before going on."
     fi
-    if (( IS_MAJOR )) && [[ "$OLD_CODE" == "$OLD_ROOT" ]] && [[ "${TARGET_BRANCH:-0}" -ge 501 ]]; then
+    if (( IS_MAJOR )) && [[ "$OLD_CODE" == "$OLD_ROOT" ]] && [[ "${TARGET_BRANCH:-0}" -ge 501 ]] && (( CUR_BRANCH < 501 )); then
         warn "Moving to the Moodle 5.1+ layout: the symlink will point at the new 'public' folder.
          Set up routing (FallbackResource /r.php) - see https://docs.moodle.org/en/Upgrading"
     fi
@@ -1064,6 +1126,7 @@ EOF
     if (( free < 2 * 1024 * 1024 * 1024 )); then warn "Less than 2 GB free in $PARENT_DIR."; fi
     echo
     confirm "Continue with the update?" Y || die "Cancelled."
+    plan_conversion
 
     choose_backup_dir
     if (( ${#DB_DESTS[@]} || ${#CODE_DESTS[@]} )); then
@@ -1109,7 +1172,8 @@ EOF
     STAGE="switched"
     write_status "running" "Switching to the new code"
     step "Switching the site to Moodle $TARGET_RELEASE"
-    swap_symlink "$NEW_CODE"
+    if (( CONVERT )); then convert_old_folder; fi
+    swap_symlink "$(link_target)"
     save_last_update "switched"
     restart_web
 
