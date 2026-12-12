@@ -103,6 +103,31 @@ final class plan_test extends \advanced_testcase {
     }
 
     /**
+     * Windows paths and the PowerShell script.
+     */
+    public function test_windows(): void {
+        $this->resetAfterTest();
+        $this->assertTrue(plan::valid_winpath('D:\\MoodleBackups'));
+        $this->assertTrue(plan::valid_winpath('C:\\Program Files (x86)\\Moodle'));
+        $this->assertFalse(plan::valid_winpath('D:\\a\\..\\b'));
+        $this->assertFalse(plan::valid_winpath('D:/forward'));
+        $this->assertTrue(plan::valid_dest('D:\\MoodleBackups'));
+        $this->assertFalse(plan::is_remote('D:\\MoodleBackups'));
+        $this->assertSame("'it''s'", plan::ps_quote("it's"));
+        set_config('dbbackupdests', "D:\\MoodleBackups\\\ngdrive:moodle", 'tool_siteupdater');
+        $this->assertSame(['D:\\MoodleBackups', 'gdrive:moodle'], plan::destinations('dbbackupdests'));
+
+        $update = new \core\update\info('core', ['version' => 2025100603, 'release' => '5.1.3',
+            'download' => 'https://download.moodle.org/download.php/direct/stable501/moodle-5.1.3.tgz']);
+        $script = plan::render_script($update, true);
+        $this->assertStringContainsString("\$PLAN_TARGET_RELEASE = '5.1.3' # @plan", $script);
+        $this->assertStringContainsString("\$PLAN_DB_DESTS = 'D:\\MoodleBackups;gdrive:moodle' # @plan", $script);
+        $this->assertStringContainsString('#Requires -RunAsAdministrator', $script);
+        $this->assertSame('moodle-siteupdater-5.1.3.ps1', plan::script_filename($update, true));
+        $this->assertSame('moodle-siteupdater-5.1.3.sh', plan::script_filename($update, false));
+    }
+
+    /**
      * Extra paths setting parsing.
      */
     public function test_extra_paths_setting(): void {
@@ -126,7 +151,7 @@ final class plan_test extends \advanced_testcase {
             'download' => 'https://download.moodle.org/download.php/direct/stable501/moodle-5.1.3.tgz',
             'downloadmd5' => str_repeat('a', 32),
         ]);
-        $script = plan::render_script($update);
+        $script = plan::render_script($update, false);
         $this->assertStringStartsWith('#!/usr/bin/env bash', $script);
         $this->assertStringContainsString("PLAN_TARGET_RELEASE='5.1.3' # @plan", $script);
         $this->assertStringContainsString("PLAN_TARGET_BRANCH='501' # @plan", $script);
@@ -134,7 +159,7 @@ final class plan_test extends \advanced_testcase {
         $this->assertStringContainsString("PLAN_DB_DESTS='/var/backups/moodle' # @plan", $script);
         $this->assertStringNotContainsString('#@@PLAN@@', $script);
 
-        $generic = plan::render_script(null);
+        $generic = plan::render_script(null, false);
         $this->assertStringNotContainsString('PLAN_TARGET_RELEASE=\'', $generic);
     }
 

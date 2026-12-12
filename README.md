@@ -18,13 +18,28 @@ the site **without touching the version you are running now**:
   Glacier / Deep Archive or any other rclone destination;
 * one command (or the rollback in one-click mode) puts everything back.
 
-Tested on Ubuntu 24.04 with Apache-style symlinked installs and MariaDB 10.11,
-from Moodle 4.5 → 4.5.x, 4.5 → 5.1 (new `public/` layout) and 5.1 → 5.1.x.
+## Tested platforms
+
+| Platform | Status |
+|---|---|
+| **Ubuntu 24.04 LTS**, Apache, PHP 8.3, MariaDB 10.11 | **Tested** with real Moodle code: 4.5.17 → 4.5.18, 4.5.18 → 5.1.10 (major upgrade into the new `public/` layout), 5.1.x minor updates, rollbacks after minor and major updates, automatic rollback after a failed upgrade, and converting a real web folder into a symlink |
+| **Ubuntu 24.04 LTS**, Moodle 5.3 | **Used for a real update**, 5.3 → 5.3.2, on a separate test server |
+| Moodle 4.5 and 5.1 (any OS) | Unit tests and Moodle's code checker run on every push (GitHub Actions) |
+| Debian and other systemd Linux | Expected to work (same tools), **not tested** |
+| MySQL 8 | Expected to work, **not tested** (MariaDB is) |
+| PostgreSQL | Supported in the scripts, **not tested** |
+| **Windows** 10/11 and Server 2019+ (IIS, or Apache/XAMPP), PowerShell 5.1+ | New in 1.0.3, **not yet tested on a Windows machine**. Please report problems |
+| One-click mode | Linux with systemd only. The service's update run was tested by starting it by hand |
+| Cloud copies (rclone) | Tested with local rclone remotes standing in for Google Drive and S3. **Not yet tested** against real Google Drive or Glacier accounts |
 
 ## Requirements
 
 * Moodle 4.5 or later (including 5.0–5.3)
-* Linux server you have root on (Ubuntu / Debian tested), `bash`, `php-cli`, `tar`, `curl`
+* **Linux:** a server you have root on (Ubuntu tested), `bash`, `php-cli`, `tar`, `curl`
+* **Windows:** an administrator account, PowerShell 5.1 or later and `tar.exe`
+  (both built into Windows 10 1803+ and Server 2019+), and `php.exe` plus
+  `mysql.exe` / `mysqldump.exe` (found automatically in the usual XAMPP, WAMP,
+  MySQL and MariaDB folders, or on the PATH). See [Windows](#windows).
 * MySQL / MariaDB (tested) or PostgreSQL (supported, not yet tested)
 * The web path should be a **symbolic link** to the current version folder, e.g.
   `/var/www/html/moodle -> /var/www/moodle-4.5.3`. For Moodle 5.1+ it can point
@@ -148,6 +163,61 @@ databases and backups are left in place for you to tidy up.
 
 `--status` shows the last update, the one-click service state and the
 remembered backup folders.
+
+## Windows
+
+The plugin works the same way on Windows. When Moodle runs on Windows, the
+page offers a **PowerShell script** (`moodle-siteupdater-X.Y.Z.ps1`) instead of
+the Linux shell script. One-click mode is Linux-only.
+
+### Install
+
+1. Install the plugin ZIP as usual (*Site administration › Plugins › Install
+   plugins*). If the web server can't write to the plugin folder, unzip it
+   into `admin\tool\siteupdater` (5.1+: `public\admin\tool\siteupdater`) and
+   visit *Notifications*.
+2. In *Site updater settings*, check the **web folder**. It is detected from
+   the path IIS or Apache uses, e.g. `C:\inetpub\wwwroot\moodle` or
+   `C:\xampp\htdocs\moodle`. Set the **database backup destinations**, e.g.
+   `D:\MoodleBackups`.
+
+### Run an update
+
+1. Click **Check for updates**, then **Download update script**.
+2. Copy the `.ps1` file to the server.
+3. Open **PowerShell as administrator** (right-click › *Run as administrator*),
+   go to the folder with the script and run:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\moodle-siteupdater-5.3.2.ps1
+   ```
+
+   `-ExecutionPolicy Bypass` applies to this run only, so files downloaded from
+   the internet are allowed without changing the computer's policy.
+   Alternatively run `Unblock-File .\moodle-siteupdater-5.3.2.ps1` once.
+4. Answer the questions: backup folder, extra copies, confirm.
+
+Options: `-Yes -BackupDir D:\MoodleBackups` for no questions, `-PhpPath
+C:\php\php.exe` if php.exe isn't found, `-NoUpgrade`, `-Status`, and
+`-Rollback` to undo the last update.
+
+### How it differs from Linux
+
+* The web folder becomes a **junction**, a folder link that IIS and Apache
+  follow and that needs no special rights. If it's a real folder, the first
+  run offers to convert it. It suggests keeping version folders outside the
+  web root, e.g. `C:\Moodle\moodle-5.3.2`.
+* The **IIS (W3SVC)** or **Apache** Windows service is restarted after the
+  switch. If Apache is started from the XAMPP control panel rather than as a
+  service, restart it there when the script asks.
+* Moodle's command-line tools run as the administrator running the script.
+  moodledata must stay writable by the web server's account (the IIS app pool
+  identity or the Apache service account), which it normally is through
+  inherited folder permissions.
+* State, history and logs go to `C:\ProgramData\MoodleSiteUpdater`.
+* For major upgrades the database copy is made with the Moodle database user
+  first. If that user can't create databases, the script asks for an admin
+  login (there's no passwordless root on Windows).
 
 ## Notes
 

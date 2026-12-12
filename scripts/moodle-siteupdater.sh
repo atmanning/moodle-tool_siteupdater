@@ -45,7 +45,7 @@
 set -Eeuo pipefail
 umask 022
 
-SCRIPT_VERSION="1.0.2"
+SCRIPT_VERSION="1.0.3"
 STATE_ROOT="/var/lib/moodle-siteupdater"
 STATE_DIR="$STATE_ROOT/state"
 SPOOL_DIR="$STATE_ROOT/spool"

@@ -28,8 +28,21 @@ namespace tool_siteupdater\local;
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class service {
-    /** @var string State folder used by the helper script (fixed in the script too). */
+    /** @var string State folder used by the Linux helper script (fixed in the script too). */
     const ROOT = '/var/lib/moodle-siteupdater';
+
+    /**
+     * State folder for this platform (the Windows script uses C:\ProgramData\MoodleSiteUpdater).
+     *
+     * @return string
+     */
+    public static function root(): string {
+        if (plan::is_windows()) {
+            $base = getenv('ProgramData') ?: 'C:\\ProgramData';
+            return rtrim($base, '\\') . '\\MoodleSiteUpdater';
+        }
+        return self::ROOT;
+    }
 
     /**
      * Read a JSON file written by the helper script.
@@ -51,7 +64,10 @@ class service {
      * @return array|null
      */
     public static function info(): ?array {
-        return self::read_json(self::ROOT . '/state/service.json');
+        if (plan::is_windows()) {
+            return null; // One-click mode is Linux-only.
+        }
+        return self::read_json(self::root() . '/state/service.json');
     }
 
     /**
@@ -60,7 +76,7 @@ class service {
      * @return bool
      */
     public static function available(): bool {
-        return self::info() !== null && @is_writable(self::ROOT . '/spool');
+        return self::info() !== null && @is_writable(self::root() . '/spool');
     }
 
     /**
@@ -69,7 +85,7 @@ class service {
      * @return array|null
      */
     public static function status(): ?array {
-        return self::read_json(self::ROOT . '/state/status.json');
+        return self::read_json(self::root() . '/state/status.json');
     }
 
     /**
@@ -78,7 +94,7 @@ class service {
      * @return bool
      */
     public static function busy(): bool {
-        if (@file_exists(self::ROOT . '/spool/request.json')) {
+        if (@file_exists(self::root() . '/spool/request.json')) {
             return true;
         }
         $status = self::status();
@@ -93,7 +109,7 @@ class service {
      * @return string
      */
     public static function log_tail(int $lines = 40): string {
-        $file = self::ROOT . '/state/last.log';
+        $file = self::root() . '/state/last.log';
         if (!@is_readable($file)) {
             return '';
         }
@@ -125,14 +141,14 @@ class service {
      * @return string[]
      */
     public static function backup_history(): array {
-        $file = self::ROOT . '/state/backup_locations';
+        $file = self::root() . (plan::is_windows() ? '/state/backup_locations.txt' : '/state/backup_locations');
         if (!@is_readable($file)) {
             return [];
         }
         $dirs = [];
         foreach (preg_split('/\r?\n/', (string)@file_get_contents($file)) as $line) {
             $line = trim($line);
-            if ($line !== '' && plan::valid_abspath($line)) {
+            if ($line !== '' && plan::valid_localpath($line)) {
                 $dirs[] = $line;
             }
         }
@@ -174,7 +190,7 @@ class service {
         if (!self::backup_dir_allowed($request['backupdir'] ?? '')) {
             throw new \moodle_exception('backupdirnotallowed', 'tool_siteupdater');
         }
-        $spool = self::ROOT . '/spool';
+        $spool = self::root() . '/spool';
         $tmp = $spool . '/.request.' . random_string(8) . '.tmp';
         if (@file_put_contents($tmp, json_encode($request, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) === false) {
             throw new \moodle_exception('servicewritefailed', 'tool_siteupdater');

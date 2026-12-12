@@ -72,7 +72,7 @@ if ($hassiteconfig) {
             'tool_siteupdater/dbbackupdests',
             get_string('dbbackupdests', 'tool_siteupdater'),
             get_string('dbbackupdests_desc', 'tool_siteupdater'),
-            '/var/backups/moodle',
+            \tool_siteupdater\local\plan::is_windows() ? 'C:\\MoodleBackups' : '/var/backups/moodle',
             PARAM_RAW_TRIMMED
         ));
         $settings->add(new admin_setting_configtextarea(

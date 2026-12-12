@@ -89,6 +89,15 @@ $string['manualinstructions'] = '<p><strong>Downloaded script:</strong> the serv
 <li>If anything goes wrong: <code>sudo bash moodle-siteupdater-X.Y.Z.sh --rollback</code> points <code>{$a->symlink}</code> back to the previous version.</li>
 </ol>
 <p>Run it with <code>--help</code> to see options such as <code>--yes --backup-dir /path</code> for unattended use.</p>';
+$string['manualinstructions_win'] = '<p><strong>Windows:</strong> the server steps need administrator rights, so the update is delivered as a PowerShell script with this update\'s details built in. On the Moodle server:</p>
+<ol>
+<li>Copy the downloaded <code>moodle-siteupdater-X.Y.Z.ps1</code> to the server.</li>
+<li>Open PowerShell with <em>Run as administrator</em> and go to the folder you saved it in.</li>
+<li>Run it: <code>powershell -ExecutionPolicy Bypass -File .\moodle-siteupdater-X.Y.Z.ps1</code></li>
+<li>Answer the questions (backup folder, then confirm). The site goes into maintenance mode only while the database is backed up and upgraded.</li>
+<li>If anything goes wrong, run it again with <code>-Rollback</code>; it points <code>{$a->symlink}</code> back to the previous version.</li>
+</ol>
+<p>The web folder becomes a junction (a folder link that IIS and Apache follow). If it is still a real folder, the script offers to convert it on the first run.</p>';
 $string['maturity'] = 'Maturity';
 $string['minor'] = 'Minor update';
 $string['neverchecked'] = 'Updates have not been checked yet.';
@@ -97,6 +106,7 @@ $string['newfolder'] = 'New folder';
 $string['noaddons'] = 'No add-on plugins are installed; only config.php will be carried over.';
 $string['notallowedservice'] = 'outside the one-click allowed folders';
 $string['notdetected'] = '(not detected)';
+$string['oneclicklinuxonly'] = 'One-click updates need systemd and are available on Linux servers only. On Windows, use the downloaded PowerShell script.';
 $string['path'] = 'Folder';
 $string['pluginname'] = 'Site updater';
 $string['privacy:metadata'] = 'The Site updater plugin does not store any personal data. The username of the administrator who starts a one-click update is written to the server-side update log.';

@@ -266,15 +266,19 @@ if ($serviceok) {
     }
 } else if ($serviceinfo) {
     echo $OUTPUT->notification(
-        get_string('servicenotwritable', 'tool_siteupdater', s(service::ROOT . '/spool')),
+        get_string('servicenotwritable', 'tool_siteupdater', s(service::root() . '/spool')),
         \core\output\notification::NOTIFY_WARNING,
         false
     );
 }
-echo html_writer::div(get_string('manualinstructions', 'tool_siteupdater', (object)[
-    'symlink' => s(plan::symlink_path()),
-]), 'mb-3');
-if (!$serviceok) {
+echo html_writer::div(get_string(
+    plan::is_windows() ? 'manualinstructions_win' : 'manualinstructions',
+    'tool_siteupdater',
+    (object)['symlink' => s(plan::symlink_path())]
+), 'mb-3');
+if (plan::is_windows()) {
+    echo html_writer::div(get_string('oneclicklinuxonly', 'tool_siteupdater'), 'mb-2 small text-muted');
+} else if (!$serviceok) {
     echo html_writer::div(get_string('serviceoffhelp', 'tool_siteupdater'), 'mb-2');
 }
 echo $OUTPUT->single_button(

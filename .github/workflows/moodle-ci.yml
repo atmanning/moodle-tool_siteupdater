@@ -82,3 +82,34 @@ jobs:
       - name: PHPUnit tests
         if: ${{ !cancelled() }}
         run: moodle-plugin-ci phpunit --fail-on-warning
+
+  powershell:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+
+      - name: Parse with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\moodle-siteupdater.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | Format-List; exit 1 }
+          if ((Get-Content scripts\moodle-siteupdater.ps1 -Raw) -match '[^\x00-\x7F]') { Write-Error 'Script must be ASCII for Windows PowerShell 5.1'; exit 1 }
+          'Parsed OK'
+
+      - name: PSScriptAnalyzer (errors fail, warnings listed)
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $r = Invoke-ScriptAnalyzer -Path scripts/moodle-siteupdater.ps1 -Severity Error, Warning -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions, PSUseApprovedVerbs, PSAvoidUsingPlainTextForPassword, PSAvoidUsingConvertToSecureStringWithPlainText, PSUseSingularNouns
+          $r | Format-Table -AutoSize | Out-String -Width 200
+          if ($r | Where-Object Severity -eq 'Error') { exit 1 }
+
+      - name: Smoke test (-Status) as administrator
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\moodle-siteupdater.ps1 -Status
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem "$env:ProgramData\MoodleSiteUpdater\state\logs" | Select-Object -First 3

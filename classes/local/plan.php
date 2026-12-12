@@ -27,8 +27,52 @@ use core\update\info;
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class plan {
-    /** @var string Location of the helper script template inside the plugin. */
+    /** @var string Location of the Linux helper script template inside the plugin. */
     const SCRIPT = '/admin/tool/siteupdater/scripts/moodle-siteupdater.sh';
+
+    /** @var string Location of the Windows helper script template inside the plugin. */
+    const SCRIPT_WINDOWS = '/admin/tool/siteupdater/scripts/moodle-siteupdater.ps1';
+
+    /**
+     * Is this Moodle running on Windows?
+     *
+     * @return bool
+     */
+    public static function is_windows(): bool {
+        return PHP_OS_FAMILY === 'Windows';
+    }
+
+    /**
+     * Quote a value for PowerShell (single quotes, doubled inside; newlines removed).
+     *
+     * @param string $value
+     * @return string
+     */
+    public static function ps_quote(string $value): string {
+        $value = str_replace(["\r", "\n", "\0"], ' ', $value);
+        return "'" . str_replace("'", "''", $value) . "'";
+    }
+
+    /**
+     * Is this an absolute Windows path such as D:\MoodleBackups?
+     *
+     * @param string $path
+     * @return bool
+     */
+    public static function valid_winpath(string $path): bool {
+        return (bool)preg_match('#^[A-Za-z]:\\\\[A-Za-z0-9_ .()\\\\-]*$#', $path)
+            && !preg_match('#\\\\\.\.?(\\\\|$)#', $path);
+    }
+
+    /**
+     * Is this a valid local folder for this kind of server (Unix or Windows path)?
+     *
+     * @param string $path
+     * @return bool
+     */
+    public static function valid_localpath(string $path): bool {
+        return self::valid_abspath($path) || self::valid_winpath($path);
+    }
 
     /**
      * Turns "5.1.3+ (Build: 20261205)" into "5.1.3".
@@ -234,30 +278,54 @@ class plan {
     }
 
     /**
-     * Work out the web symlink from the path the web server used to reach this plugin.
+     * The Moodle web folder as the web server sees it (before following links).
      *
-     * Apache reports the unresolved path, e.g. /var/www/html/moodle/admin/tool/siteupdater/index.php,
-     * so walking back up to the Moodle web root gives the symlink, if there is one.
+     * Apache and IIS report the unresolved path, e.g. /var/www/html/moodle/admin/tool/siteupdater/index.php,
+     * so removing the part that lies inside Moodle gives the web folder.
+     *
+     * @return string Empty if it cannot be told.
+     */
+    public static function detected_webroot(): string {
+        global $CFG;
+        $script = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, (string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
+        $real = $script !== '' ? realpath($script) : false;
+        $root = realpath($CFG->dirroot);
+        if ($real === false || $root === false || stripos($real, $root . DIRECTORY_SEPARATOR) !== 0) {
+            return '';
+        }
+        $rel = substr($real, strlen($root));
+        if (strcasecmp(substr($script, -strlen($rel)), $rel) !== 0) {
+            return '';
+        }
+        $dir = substr($script, 0, -strlen($rel));
+        // With 5.1+ the web server serves public/; the install folder above it is what gets linked.
+        if (basename($dir) === 'public' && file_exists(dirname($dir) . DIRECTORY_SEPARATOR . 'config.php')) {
+            $dir = dirname($dir);
+        }
+        return self::valid_localpath($dir) ? $dir : '';
+    }
+
+    /**
+     * Work out the web symlink (or Windows junction): the web folder or one of its parents that is a link.
      *
      * @return string Empty if not detected.
      */
     public static function detected_symlink(): string {
-        global $CFG;
-        $script = (string)($_SERVER['SCRIPT_FILENAME'] ?? '');
-        $real = $script !== '' ? realpath($script) : false;
-        $root = realpath($CFG->dirroot);
-        if ($real === false || $root === false || strpos($real, $root . '/') !== 0) {
+        $script = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, (string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
+        $web = self::detected_webroot();
+        if ($web === '') {
             return '';
         }
-        // Strip the part of the path inside Moodle to get the web root as the server sees it.
-        $rel = substr($real, strlen($root));
-        if (substr($script, -strlen($rel)) !== $rel) {
-            return '';
+        // Check the folder the server used (public/ itself, for 5.1+ sites linked that way) and its parents.
+        $dir = $web;
+        if (
+            is_dir($web . DIRECTORY_SEPARATOR . 'public') && stripos($script, $web . DIRECTORY_SEPARATOR . 'public' .
+                DIRECTORY_SEPARATOR) === 0 && @is_link($web . DIRECTORY_SEPARATOR . 'public')
+        ) {
+            return $web . DIRECTORY_SEPARATOR . 'public';
         }
-        $dir = substr($script, 0, -strlen($rel));
-        // The web root itself, or one of its parents, should be the symlink.
-        while ($dir !== '' && $dir !== '/') {
-            if (@is_link($dir) && self::valid_abspath($dir)) {
+        while ($dir !== '' && $dir !== DIRECTORY_SEPARATOR && !preg_match('#^[A-Za-z]:\\\\?$#', $dir)) {
+            if (@is_link($dir) && self::valid_localpath($dir)) {
                 return $dir;
             }
             $dir = dirname($dir);
@@ -281,16 +349,20 @@ class plan {
     }
 
     /**
-     * The web symlink: setting if given, otherwise detected, otherwise the Ubuntu default.
+     * The web folder link: setting if given, otherwise detected, otherwise a platform default.
      *
      * @return string
      */
     public static function symlink_path(): string {
-        $path = rtrim((string)get_config('tool_siteupdater', 'symlinkpath'), '/');
-        if ($path !== '' && self::valid_abspath($path)) {
+        $path = rtrim((string)get_config('tool_siteupdater', 'symlinkpath'), '/\\');
+        if ($path !== '' && self::valid_localpath($path)) {
             return $path;
         }
-        return self::detected_symlink() ?: '/var/www/html/moodle';
+        $detected = self::detected_symlink() ?: self::detected_webroot();
+        if ($detected !== '') {
+            return $detected;
+        }
+        return self::is_windows() ? 'C:\\inetpub\\wwwroot\\moodle' : '/var/www/html/moodle';
     }
 
     /**
@@ -307,27 +379,29 @@ class plan {
     }
 
     /**
-     * Is this a valid backup destination: an absolute local path or an rclone remote ("gdrive:moodle")?
+     * Is this a valid backup destination: a local folder (Unix or Windows path) or an rclone remote ("gdrive:moodle")?
      *
      * @param string $dest
      * @return bool
      */
     public static function valid_dest(string $dest): bool {
-        if (strpos($dest, '/') === 0) {
-            return self::valid_abspath($dest);
+        if (self::valid_localpath($dest)) {
+            return true;
         }
-        return (bool)preg_match('#^[A-Za-z0-9_-]+:[A-Za-z0-9_./-]*$#', $dest)
-            && strpos('/' . substr($dest, strpos($dest, ':') + 1) . '/', '/../') === false;
+        return self::is_remote($dest);
     }
 
     /**
-     * Is this destination an rclone remote rather than a local folder?
+     * Is this destination an rclone remote ("name:path") rather than a local folder?
+     *
+     * Remote names have at least two characters, so "D:\x" is never taken for a remote.
      *
      * @param string $dest
      * @return bool
      */
     public static function is_remote(string $dest): bool {
-        return strpos($dest, '/') !== 0;
+        return (bool)preg_match('#^[A-Za-z0-9_-]{2,}:[A-Za-z0-9_./-]*$#', $dest)
+            && strpos('/' . substr($dest, strpos($dest, ':') + 1) . '/', '/../') === false;
     }
 
     /**
@@ -341,8 +415,8 @@ class plan {
         $dests = [];
         foreach (preg_split('/[\r\n]+/', $raw) as $line) {
             $line = trim($line);
-            if ($line !== '/') {
-                $line = rtrim($line, '/');
+            if (!preg_match('#^([A-Za-z]:\\\\|/)$#', $line)) {
+                $line = rtrim($line, '/\\');
             }
             if ($line !== '' && self::valid_dest($line)) {
                 $dests[] = $line;
@@ -360,7 +434,7 @@ class plan {
     public static function invalid_destinations(string $setting): array {
         $bad = [];
         foreach (preg_split('/[\r\n]+/', (string)get_config('tool_siteupdater', $setting)) as $line) {
-            $line = rtrim(trim($line), '/');
+            $line = rtrim(trim($line), '/\\');
             if ($line !== '' && !self::valid_dest($line)) {
                 $bad[] = $line;
             }
@@ -380,20 +454,27 @@ class plan {
     }
 
     /**
-     * The helper script, with the update plan filled in (or blank for a generic copy).
+     * The helper script for this platform, with the update plan filled in (or blank for a generic copy).
      *
      * @param info|null $update
+     * @param bool|null $windows Defaults to the platform Moodle runs on.
      * @return string
      */
-    public static function render_script(?info $update): string {
+    public static function render_script(?info $update, ?bool $windows = null): string {
         global $CFG;
-        $template = file_get_contents($CFG->dirroot . self::SCRIPT);
+        $windows = $windows ?? self::is_windows();
+        $template = file_get_contents($CFG->dirroot . ($windows ? self::SCRIPT_WINDOWS : self::SCRIPT));
         $values = [
             'PLAN_SYMLINK' => self::symlink_path(),
             'PLAN_WEBUSER' => self::web_user(),
             'PLAN_SITE' => $CFG->wwwroot,
             'PLAN_GENERATED' => userdate(time(), '%Y-%m-%d %H:%M', 99, false),
         ];
+        if ($windows) {
+            // Find php.exe next to the PHP the web server uses (php-cgi.exe under IIS, the PHP folder under Apache).
+            $bin = PHP_BINARY;
+            $values['PLAN_PHP'] = preg_match('/php(-cgi)?\.exe$/i', $bin) ? $bin : rtrim(PHP_BINDIR, '\\/') . '\\php.exe';
+        }
         if ($update) {
             $short = self::short_release($update->release);
             $addons = [];
@@ -415,7 +496,9 @@ class plan {
         }
         $lines = [];
         foreach ($values as $name => $value) {
-            $lines[] = $name . '=' . self::shell_quote($value) . ' # @plan';
+            $lines[] = $windows
+                ? '$' . $name . ' = ' . self::ps_quote($value) . ' # @plan'
+                : $name . '=' . self::shell_quote($value) . ' # @plan';
         }
         return str_replace('#@@PLAN@@', implode("\n", $lines), $template);
     }
@@ -424,10 +507,12 @@ class plan {
      * File name for a downloaded script.
      *
      * @param info|null $update
+     * @param bool|null $windows Defaults to the platform Moodle runs on.
      * @return string
      */
-    public static function script_filename(?info $update): string {
-        return $update ? 'moodle-siteupdater-' . self::short_release($update->release) . '.sh' : 'moodle-siteupdater.sh';
+    public static function script_filename(?info $update, ?bool $windows = null): string {
+        $ext = ($windows ?? self::is_windows()) ? '.ps1' : '.sh';
+        return $update ? 'moodle-siteupdater-' . self::short_release($update->release) . $ext : 'moodle-siteupdater' . $ext;
     }
 
     /**
