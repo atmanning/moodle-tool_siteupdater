@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4 (2026-12-11)
+
+* The plugin page shows the detected server (operating system, web server,
+  PHP and database) and which script type it will generate.
+* Each update can also be downloaded as the other platform's script
+  (.sh or .ps1), e.g. when Moodle runs in a container.
+
 ## 1.0.3 (2026-12-11)
 
 * Windows support: a PowerShell helper script (`moodle-siteupdater.ps1`, run as

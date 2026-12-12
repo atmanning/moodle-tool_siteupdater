@@ -68,7 +68,18 @@ if ($action === 'download' || $action === 'installer') {
             );
         }
     }
-    send_file(plan::render_script($update), plan::script_filename($update), 0, 0, true, true, 'application/x-sh');
+    // The script matches the server Moodle runs on; ?os=linux|windows asks for the other one.
+    $os = optional_param('os', '', PARAM_ALPHA);
+    $windows = $os === '' ? plan::is_windows() : ($os === 'windows');
+    send_file(
+        plan::render_script($update, $windows),
+        plan::script_filename($update, $windows),
+        0,
+        0,
+        true,
+        true,
+        $windows ? 'text/plain' : 'application/x-sh'
+    );
 }
 
 // One-click update form.
@@ -179,7 +190,11 @@ if (@is_dir($webpath) && !@is_link($webpath)) {
 echo $OUTPUT->heading(get_string('thissite', 'tool_siteupdater'), 3);
 $table = new html_table();
 $table->attributes['class'] = 'generaltable';
+$platform = plan::platform();
 $table->data = [
+    [get_string('serverplatform', 'tool_siteupdater'), s($platform['os']) . ' &middot; ' . s($platform['webserver']) .
+        ' &middot; PHP ' . s($platform['php']) . ' &middot; ' . s($platform['database']) . '<br><span class="small text-muted">' .
+        get_string(plan::is_windows() ? 'scriptforwindows' : 'scriptforlinux', 'tool_siteupdater') . '</span>'],
     [get_string('release', 'tool_siteupdater'), s($CFG->release)],
     [get_string('versionlabel', 'tool_siteupdater'), s($CFG->version) . ' (' . get_string('branch', 'tool_siteupdater') .
         ' ' . s($CFG->branch) . ')'],
@@ -234,9 +249,15 @@ if ($lastchecked && !$updates) {
         }
         $actions = $OUTPUT->single_button(
             new moodle_url($pageurl, ['action' => 'download', 'version' => (string)$update->version, 'sesskey' => sesskey()]),
-            get_string('downloadscript', 'tool_siteupdater'),
+            get_string(plan::is_windows() ? 'downloadscriptwin' : 'downloadscriptlinux', 'tool_siteupdater'),
             'get'
         );
+        $other = plan::is_windows() ? 'linux' : 'windows';
+        $actions .= html_writer::div(html_writer::link(
+            new moodle_url($pageurl, ['action' => 'download', 'version' => (string)$update->version, 'os' => $other,
+                'sesskey' => sesskey()]),
+            get_string('downloadother' . $other, 'tool_siteupdater')
+        ), 'small mt-1');
         if ($serviceok && !$busy) {
             $actions .= ' ' . $OUTPUT->single_button(
                 new moodle_url($pageurl, ['action' => 'run', 'version' => (string)$update->version]),

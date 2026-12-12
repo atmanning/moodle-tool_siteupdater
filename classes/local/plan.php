@@ -43,6 +43,37 @@ class plan {
     }
 
     /**
+     * What this Moodle server is running on, for display.
+     *
+     * @return array Keys: os, webserver, php, database; values are display strings (may be empty).
+     */
+    public static function platform(): array {
+        global $DB;
+        $os = php_uname('s') . ' ' . php_uname('r');
+        if (!self::is_windows() && @is_readable('/etc/os-release')) {
+            $info = @parse_ini_file('/etc/os-release');
+            if (!empty($info['PRETTY_NAME'])) {
+                $os = $info['PRETTY_NAME'] . ' (' . php_uname('r') . ')';
+            }
+        } else if (self::is_windows()) {
+            $os = 'Windows ' . php_uname('r') . ' build ' . php_uname('v');
+        }
+        $db = '';
+        try {
+            $info = $DB->get_server_info();
+            $db = trim($DB->get_name() . ' ' . ($info['version'] ?? ''));
+        } catch (\Throwable $e) {
+            $db = (string)$DB->get_dbfamily();
+        }
+        return [
+            'os' => $os,
+            'webserver' => (string)($_SERVER['SERVER_SOFTWARE'] ?? ''),
+            'php' => PHP_VERSION . ' (' . PHP_SAPI . ')',
+            'database' => $db,
+        ];
+    }
+
+    /**
      * Quote a value for PowerShell (single quotes, doubled inside; newlines removed).
      *
      * @param string $value
