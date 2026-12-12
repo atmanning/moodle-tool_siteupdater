@@ -111,7 +111,7 @@ $S = @{
 # ---------------------------------------------------------------------------
 # Helpers.
 # ---------------------------------------------------------------------------
-function Write-Log([string]$Message) { Write-Host ('[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message) }
+function Write-UpdaterLog([string]$Message) { Write-Host ('[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message) }
 function Write-Step([string]$Message) { Write-Host ''; Write-Host ('==> ' + $Message) -ForegroundColor Cyan }
 function Write-Warn([string]$Message) { Write-Host ('WARNING: ' + $Message) -ForegroundColor Yellow }
 function Write-Ok([string]$Message) { Write-Host $Message -ForegroundColor Green }
@@ -395,7 +395,7 @@ function Backup-Database {
     $base = Join-Path $BackupDir ("moodle-{0}-{1}-{2}" -f $S.Cfg.DBNAME, $S.CurRelease, $ts)
     if (Test-Mysql) {
         $S.SqlFile = "$base.sql"
-        Write-Log "Dumping $($S.Cfg.DBNAME) to $($S.SqlFile)"
+        Write-UpdaterLog "Dumping $($S.Cfg.DBNAME) to $($S.SqlFile)"
         Invoke-Native -Exe $script:MysqldumpExe -Arguments @("--defaults-extra-file=$script:UserCnf", '--single-transaction', '--quick',
             '--routines', '--triggers', '--hex-blob', '--no-tablespaces', '--default-character-set=utf8mb4',
             "--result-file=$($S.SqlFile)", $S.Cfg.DBNAME) | Out-Null
@@ -438,9 +438,9 @@ function Copy-Database {
         $cnf = $script:UserCnf
         Invoke-MySql $cnf $create -AllowFail | Out-Null
         if ($LASTEXITCODE -eq 0) {
-            Write-Log "Created $db as Moodle database user '$($S.Cfg.DBUSER)' (same credentials as config.php)"
+            Write-UpdaterLog "Created $db as Moodle database user '$($S.Cfg.DBUSER)' (same credentials as config.php)"
         } else {
-            Write-Log "Moodle user '$($S.Cfg.DBUSER)' cannot create databases; an admin account is needed."
+            Write-UpdaterLog "Moodle user '$($S.Cfg.DBUSER)' cannot create databases; an admin account is needed."
             if ($Yes) { Stop-Updater "Cannot create $db with the Moodle database user. Run without -Yes to enter admin credentials, or create it by hand." }
             $u = Read-Answer 'MySQL/MariaDB admin user' 'root'
             $sec = Read-Host "Password for $u" -AsSecureString
@@ -453,7 +453,7 @@ function Copy-Database {
                 Invoke-MySql $cnf ("GRANT ALL PRIVILEGES ON ``$db``.* TO " + (ConvertTo-SqlString $S.Cfg.DBUSER) + '@' + (ConvertTo-SqlString $h)) | Out-Null
             }
         }
-        Write-Log "Restoring backup into $db (this can take a while)"
+        Write-UpdaterLog "Restoring backup into $db (this can take a while)"
         $src = $S.SqlFile -replace '\\', '/'
         Invoke-MySql $cnf "source $src" $db | Out-Null
         Invoke-MySql $script:UserCnf ("SELECT COUNT(*) FROM ``$db``.``" + $S.Cfg.PREFIX + "config``") | Out-Null
@@ -492,12 +492,12 @@ function Set-Maintenance([string]$Root, [string]$Code, [string]$Mode) {
     $s = Get-CliScript $Root $Code 'maintenance.php'
     if (-not $s) { Write-Warn "maintenance.php not found in $Code"; return }
     Invoke-MoodleCli $s @("--$Mode") | Out-Null
-    Write-Log "Maintenance mode: ${Mode}d"
+    Write-UpdaterLog "Maintenance mode: ${Mode}d"
 }
 
 function Clear-Caches([string]$Root, [string]$Code) {
     $s = Get-CliScript $Root $Code 'purge_caches.php'
-    if ($s) { Invoke-MoodleCli $s -AllowFail | Out-Null; Write-Log 'Caches purged' }
+    if ($s) { Invoke-MoodleCli $s -AllowFail | Out-Null; Write-UpdaterLog 'Caches purged' }
 }
 
 function Set-WebLink([string]$Target) {
@@ -509,7 +509,7 @@ function Set-WebLink([string]$Target) {
         if (Test-Path -LiteralPath $p) { Stop-Updater "Could not remove the old link $p." }
     }
     New-Item -ItemType Junction -Path $p -Target $Target | Out-Null
-    Write-Log "Link $p -> $Target"
+    Write-UpdaterLog "Link $p -> $Target"
 }
 
 $WebServices = @('W3SVC', 'Apache2.4', 'Apache2.2', 'Apache', 'httpd', 'nginx')
@@ -518,7 +518,7 @@ function Stop-WebServer {
     $stopped = @()
     foreach ($name in $WebServices) {
         $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
-        if ($svc -and $svc.Status -eq 'Running') { Write-Log "Stopping $($svc.DisplayName)"; Stop-Service -Name $name -Force; $stopped += $name }
+        if ($svc -and $svc.Status -eq 'Running') { Write-UpdaterLog "Stopping $($svc.DisplayName)"; Stop-Service -Name $name -Force; $stopped += $name }
     }
     return ,$stopped
 }
@@ -528,7 +528,7 @@ function Restart-WebServer {
     foreach ($name in $WebServices) {
         $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
         if ($svc -and ($svc.Status -eq 'Running' -or $script:StoppedServices -contains $name)) {
-            Write-Log "Restarting $($svc.DisplayName)"
+            Write-UpdaterLog "Restarting $($svc.DisplayName)"
             Restart-Service -Name $name -Force
             $restarted = $true
         }
@@ -538,21 +538,21 @@ function Restart-WebServer {
     }
 }
 
-function Add-History([string]$Dir) {
+function Add-BackupHistory([string]$Dir) {
     $f = Join-Path $StateDir 'backup_locations.txt'
     $list = @($Dir)
     if (Test-Path $f) { $list += @(Get-Content $f | Where-Object { $_ -and ($_ -ne $Dir) }) }
     $list | Select-Object -First 10 | Set-Content -Path $f -Encoding ASCII
 }
 
-function Get-History {
+function Get-BackupHistory {
     $f = Join-Path $StateDir 'backup_locations.txt'
     if (Test-Path $f) { return @(Get-Content $f | Where-Object { $_ }) }
     return @()
 }
 
 function Select-BackupDir {
-    $hist = @(Get-History)
+    $hist = @(Get-BackupHistory)
     foreach ($d in $S.DbDests) { if (-not (Test-Remote $d) -and ($hist -notcontains $d)) { $hist += $d } }
     if (-not $script:BackupDir) {
         if ($Yes) {
@@ -577,8 +577,8 @@ function Select-BackupDir {
         Stop-Updater "Don't put backups inside the Moodle code or moodledata folder."
     }
     New-Item -ItemType Directory -Path $script:BackupDir -Force | Out-Null
-    Add-History $script:BackupDir
-    Write-Log "Backup folder: $script:BackupDir"
+    Add-BackupHistory $script:BackupDir
+    Write-UpdaterLog "Backup folder: $script:BackupDir"
 }
 
 function Select-Dests([string[]]$List, [string]$Label) {
@@ -598,12 +598,12 @@ function Select-Dests([string[]]$List, [string]$Label) {
 function Copy-ToDest([string]$File, [string]$Dest, [string]$Label) {
     try {
         if (Test-Remote $Dest) {
-            Write-Log "Uploading $Label backup to $Dest"
+            Write-UpdaterLog "Uploading $Label backup to $Dest"
             & rclone.exe copy --retries 3 $File $Dest
             if ($LASTEXITCODE -ne 0) { throw "rclone exit $LASTEXITCODE" }
         } else {
             if ($Dest.TrimEnd('\') -ieq $script:BackupDir) { return }
-            Write-Log "Copying $Label backup to $Dest"
+            Write-UpdaterLog "Copying $Label backup to $Dest"
             New-Item -ItemType Directory -Path $Dest -Force | Out-Null
             Copy-Item -LiteralPath $File -Destination $Dest -Force
         }
@@ -712,23 +712,23 @@ function Invoke-Update {
     Write-Step 'Preparing the new code (site stays online)'
     if ($S.CodeDests.Count) {
         $S.CodeArchive = Join-Path $script:BackupDir ("moodle-code-{0}-{1}.tar.gz" -f $S.CurRelease, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-        Write-Log "Archiving $($S.OldRoot) to $($S.CodeArchive)"
+        Write-UpdaterLog "Archiving $($S.OldRoot) to $($S.CodeArchive)"
         Invoke-Native -Exe "$env:SystemRoot\System32\tar.exe" -Arguments @('-czf', $S.CodeArchive, '-C', (Split-Path $S.OldRoot), (Split-Path $S.OldRoot -Leaf)) | Out-Null
     }
     $ext = '.tgz'; if ($S.Url -like '*.zip') { $ext = '.zip' }
     $S.Package = New-TempFile $ext
-    Write-Log "Downloading $($S.Url)"
+    Write-UpdaterLog "Downloading $($S.Url)"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest -Uri $S.Url -OutFile $S.Package -UseBasicParsing
     if ($S.Md5) {
         $sum = (Get-FileHash -Algorithm MD5 -LiteralPath $S.Package).Hash.ToLower()
         if ($sum -ne $S.Md5) { Stop-Updater "Checksum mismatch (expected $($S.Md5), got $sum)." }
-        Write-Log 'Checksum OK'
+        Write-UpdaterLog 'Checksum OK'
     }
     $tmp = Join-Path $S.ParentDir ('.siteupdater-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     [void]$TempFiles.Add($tmp)
-    Write-Log "Unpacking into $($S.ParentDir)"
+    Write-UpdaterLog "Unpacking into $($S.ParentDir)"
     Invoke-Native -Exe "$env:SystemRoot\System32\tar.exe" -Arguments @('-xf', $S.Package, '-C', $tmp) | Out-Null
     if (-not (Test-Path (Join-Path $tmp 'moodle'))) { Stop-Updater "Package does not contain a 'moodle' folder." }
     $S.NewRoot = Join-Path $S.ParentDir "moodle-$($S.TargetRelease)"
@@ -743,14 +743,14 @@ function Invoke-Update {
     Write-Ok "New code in $($S.NewRoot) (Moodle $($nv.Release))"
 
     Copy-Item -LiteralPath (Join-Path $S.OldRoot 'config.php') -Destination (Join-Path $S.NewRoot 'config.php')
-    Write-Log 'Copied config.php'
+    Write-UpdaterLog 'Copied config.php'
     foreach ($a in $S.Addons) {
         $src = Join-Path $S.OldCode ($a[1] -replace '/', '\'); $dst = Join-Path $S.NewCode ($a[1] -replace '/', '\')
         if (-not (Test-Path $src)) { Write-Warn "Add-on $($a[0]): $src missing, skipped."; continue }
         if (Test-Path $dst) { Write-Warn "Add-on $($a[0]) already exists in the new release - kept the new release's copy."; continue }
         New-Item -ItemType Directory -Path (Split-Path $dst) -Force | Out-Null
         Copy-Item -LiteralPath $src -Destination $dst -Recurse
-        Write-Log "Copied add-on $($a[0]) ($($a[1]))"
+        Write-UpdaterLog "Copied add-on $($a[0]) ($($a[1]))"
     }
     foreach ($rel in ($S.Extras + @('.htaccess', 'web.config'))) {
         $src = Join-Path $S.OldCode ($rel -replace '/', '\'); $dst = Join-Path $S.NewCode ($rel -replace '/', '\')
@@ -758,7 +758,7 @@ function Invoke-Update {
         if ((Test-Path $dst) -and ($rel -in @('.htaccess', 'web.config'))) { continue }
         New-Item -ItemType Directory -Path (Split-Path $dst) -Force | Out-Null
         Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
-        Write-Log "Copied extra file $rel"
+        Write-UpdaterLog "Copied extra file $rel"
     }
 
     # ----- Maintenance, backup, database copy.
@@ -779,7 +779,7 @@ function Invoke-Update {
             $text = [regex]::Replace($text, '(?m)^(\s*\$CFG->dbname\s*=\s*)([''"])[^''"]*([''"])', ('${1}''' + $S.NewDb + "'"))
             [IO.File]::WriteAllText($cfgFile, $text)
             if ((Read-Config $cfgFile).DBNAME -ne $S.NewDb) { Stop-Updater "Could not change `$CFG->dbname in $cfgFile; edit it by hand." }
-            Write-Log "New config.php uses database $($S.NewDb) (old site keeps $($S.OldDb))"
+            Write-UpdaterLog "New config.php uses database $($S.NewDb) (old site keeps $($S.OldDb))"
         }
     } catch {
         Write-Warn 'Failed before the switch-over; taking the old site out of maintenance mode.'
@@ -797,7 +797,7 @@ function Invoke-Update {
         $dest = Join-Path $S.ParentDir "moodle-$($S.CurRelease)"
         if (Test-Path $dest) { $dest += '-' + (Get-Date -Format 'yyyyMMdd-HHmm') }
         $script:StoppedServices = Stop-WebServer
-        Write-Log "Moving $($S.WebPath) to $dest"
+        Write-UpdaterLog "Moving $($S.WebPath) to $dest"
         Move-Item -LiteralPath $S.WebPath.TrimEnd('\') -Destination $dest
         $S.OldRoot = $dest; $S.OldLink = $dest
         if ($S.LinkStyle -eq 'root') { $S.OldCode = Join-Path $dest 'public' } else { $S.OldCode = $dest }
@@ -871,7 +871,7 @@ function Invoke-Rollback([switch]$Auto) {
     if (-not $u.major) {
         if (Test-Path $u.backup) {
             if ($Auto -or (Confirm-Step "Restore database $($u.olddb) from $($u.backup)? (changes made since the update are lost)" $true)) {
-                Write-Log "Restoring $($u.olddb) from $($u.backup)"
+                Write-UpdaterLog "Restoring $($u.olddb) from $($u.backup)"
                 Restore-DatabaseInPlace $u.backup $u.olddb
                 Write-Ok 'Database restored'
             } else { Write-Warn 'Database NOT restored. The old code may refuse to run against an upgraded database.' }
@@ -894,7 +894,7 @@ function Show-Status {
         Write-Host "Backup      : $($u.backup)"
     } else { Write-Host 'No updates recorded yet.' }
     Write-Host 'Remembered backup folders:'
-    Get-History | ForEach-Object { Write-Host "  $_" }
+    Get-BackupHistory | ForEach-Object { Write-Host "  $_" }
 }
 
 # ---------------------------------------------------------------------------
@@ -907,7 +907,7 @@ Start-Transcript -Path $S.LogFile -Append | Out-Null
 Copy-Item -LiteralPath $S.LogFile -Destination (Join-Path $StateDir 'last.log') -Force -ErrorAction SilentlyContinue
 $exitCode = 0
 try {
-    Write-Log "moodle-siteupdater.ps1 $ScriptVersion, mode: $mode"
+    Write-UpdaterLog "moodle-siteupdater.ps1 $ScriptVersion, mode: $mode"
     $S.WebPath = $WebPath; if (-not $S.WebPath) { $S.WebPath = $PLAN_SYMLINK }
     if (-not $S.WebPath -and $mode -eq 'update') { $S.WebPath = Read-Answer 'Web folder that serves Moodle' 'C:\inetpub\wwwroot\moodle' }
     if ($mode -ne 'status') { $S.Php = Find-Php }
